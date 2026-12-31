@@ -1,20 +1,23 @@
-const nodemailer = require('nodemailer');
+const { Resend } = require('resend');
 const dotenv = require('dotenv');
 
 dotenv.config();
 
-const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS
+const getResendClient = () => {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+        throw new Error('RESEND_API_KEY is not set');
     }
-});
+    return new Resend(apiKey);
+};
+
+const FROM_EMAIL = process.env.RESEND_FROM || 'onboarding@resend.dev';
 
 const sendBookingEmail = async (userEmail, userName, eventTitle) => {
     try {
-        const mailOptions = {
-            from: process.env.EMAIL_USER,
+        const resend = getResendClient();
+        const { data, error } = await resend.emails.send({
+            from: FROM_EMAIL,
             to: userEmail,
             subject: `Booking Confirmed: ${eventTitle}`,
             html: `
@@ -22,23 +25,29 @@ const sendBookingEmail = async (userEmail, userName, eventTitle) => {
         <p>Your booking for the event <strong>${eventTitle}</strong> is successfully confirmed.</p>
         <p>Thank you for choosing Eventora.</p>
       `
-        };
-        await transporter.sendMail(mailOptions);
-        console.log('Email sent successfully to', userEmail);
+        });
+        if (error) {
+            console.error('Error sending booking email via Resend:', error);
+            return false;
+        }
+        console.log('Email sent successfully to', userEmail, data?.id);
+        return true;
     } catch (error) {
         console.error('Error sending email:', error);
+        return false;
     }
 };
 
 const sendOTPEmail = async (userEmail, otp, type) => {
     try {
+        const resend = getResendClient();
         const title = type === 'account_verification' ? 'Verify your Eventora Account' : 'Eventora Booking Verification';
         const msg = type === 'account_verification'
             ? 'Please use the following OTP to verify your new Eventora account.'
             : 'Please use the following OTP to verify and confirm your event booking.';
 
-        const mailOptions = {
-            from: process.env.EMAIL_USER,
+        const { data, error } = await resend.emails.send({
+            from: FROM_EMAIL,
             to: userEmail,
             subject: title,
             html: `
@@ -51,11 +60,16 @@ const sendOTPEmail = async (userEmail, otp, type) => {
                     <p style="color: #999; font-size: 12px;">This code expires in 5 minutes. If you didn't request this, please ignore this email.</p>
                 </div>
             `
-        };
-        await transporter.sendMail(mailOptions);
-        console.log(`OTP sent to ${userEmail} for ${type}`);
+        });
+        if (error) {
+            console.error('Error sending OTP email via Resend:', error);
+            return false;
+        }
+        console.log(`OTP sent to ${userEmail} for ${type}`, data?.id);
+        return true;
     } catch (error) {
         console.error('Error sending OTP email:', error);
+        return false;
     }
 };
 
