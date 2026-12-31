@@ -1,23 +1,50 @@
-const { Resend } = require('resend');
 const dotenv = require('dotenv');
 
 dotenv.config();
 
-const getResendClient = () => {
-    const apiKey = process.env.RESEND_API_KEY;
-    if (!apiKey) {
-        throw new Error('RESEND_API_KEY is not set');
-    }
-    return new Resend(apiKey);
-};
+const BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email';
 
-const FROM_EMAIL = process.env.RESEND_FROM || 'onboarding@resend.dev';
+const sendViaBrevo = async ({ to, subject, html }) => {
+    const apiKey = process.env.BREVO_API_KEY;
+    const senderEmail = process.env.BREVO_SENDER_EMAIL;
+    const senderName = process.env.BREVO_SENDER_NAME || 'Eventora';
+
+    if (!apiKey) {
+        throw new Error('BREVO_API_KEY is not set');
+    }
+    if (!senderEmail) {
+        throw new Error('BREVO_SENDER_EMAIL is not set');
+    }
+
+    const response = await fetch(BREVO_API_URL, {
+        method: 'POST',
+        headers: {
+            accept: 'application/json',
+            'content-type': 'application/json',
+            'api-key': apiKey
+        },
+        body: JSON.stringify({
+            sender: { name: senderName, email: senderEmail },
+            to: [{ email: to }],
+            subject,
+            htmlContent: html
+        })
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const err = new Error(`Brevo API error (${response.status}): ${JSON.stringify(data)}`);
+        err.status = response.status;
+        err.details = data;
+        throw err;
+    }
+
+    return data;
+};
 
 const sendBookingEmail = async (userEmail, userName, eventTitle) => {
     try {
-        const resend = getResendClient();
-        const { data, error } = await resend.emails.send({
-            from: FROM_EMAIL,
+        const data = await sendViaBrevo({
             to: userEmail,
             subject: `Booking Confirmed: ${eventTitle}`,
             html: `
@@ -26,28 +53,22 @@ const sendBookingEmail = async (userEmail, userName, eventTitle) => {
         <p>Thank you for choosing Eventora.</p>
       `
         });
-        if (error) {
-            console.error('Error sending booking email via Resend:', error);
-            return false;
-        }
-        console.log('Email sent successfully to', userEmail, data?.id);
+        console.log('Email sent successfully to', userEmail, data?.messageId);
         return true;
     } catch (error) {
-        console.error('Error sending email:', error);
+        console.error('Error sending email via Brevo:', error.message || error);
         return false;
     }
 };
 
 const sendOTPEmail = async (userEmail, otp, type) => {
     try {
-        const resend = getResendClient();
         const title = type === 'account_verification' ? 'Verify your Eventora Account' : 'Eventora Booking Verification';
         const msg = type === 'account_verification'
             ? 'Please use the following OTP to verify your new Eventora account.'
             : 'Please use the following OTP to verify and confirm your event booking.';
 
-        const { data, error } = await resend.emails.send({
-            from: FROM_EMAIL,
+        const data = await sendViaBrevo({
             to: userEmail,
             subject: title,
             html: `
@@ -61,14 +82,10 @@ const sendOTPEmail = async (userEmail, otp, type) => {
                 </div>
             `
         });
-        if (error) {
-            console.error('Error sending OTP email via Resend:', error);
-            return false;
-        }
-        console.log(`OTP sent to ${userEmail} for ${type}`, data?.id);
+        console.log(`OTP sent to ${userEmail} for ${type}`, data?.messageId);
         return true;
     } catch (error) {
-        console.error('Error sending OTP email:', error);
+        console.error('Error sending OTP email via Brevo:', error.message || error);
         return false;
     }
 };
